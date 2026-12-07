@@ -1,0 +1,2 @@
+#!/bin/sh
+exec alembic -c "$(dirname "$0")/alembic.ini" "$@"
