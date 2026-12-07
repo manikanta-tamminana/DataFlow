@@ -28,4 +28,13 @@ def test_transform_revenue_normalizes_date():
 
 def test_transform_rejects_nonpositive_quantity_and_deduplicates():
     valid, rejects = transform_orders([row(), row(), row("o2", 0)])
-    assert len(valid) == 1 and len(rejects) == 1
+    assert len(valid) == 1 and len(rejects) == 2
+    assert rejects[0]["reason"] == "Duplicate order ID in input batch"
+
+
+def test_transform_rejects_null_and_blank_required_strings():
+    invalid = row()
+    invalid["email"] = None
+    valid, rejects = transform_orders([invalid])
+    assert valid.empty
+    assert len(rejects) == 1

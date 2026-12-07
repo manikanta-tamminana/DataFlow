@@ -44,7 +44,12 @@ def test_api_health_and_analytics_use_loaded_warehouse(monkeypatch):
     try:
         client = TestClient(app)
         assert client.get("/api/health").json()["status"] == "ok"
-        assert client.post("/api/pipelines/run").json()["loaded"] == 60
+        response = client.post("/api/pipelines/run")
+        assert response.status_code == 200
+        assert response.json()["loaded"] == 60
+        assert "dim_dates" in {
+            row["name"] for row in client.get("/api/warehouse").json()
+        }
         metrics = client.get("/api/analytics").json()
         assert metrics["orders"] == 60
         assert metrics["revenue"] > 0

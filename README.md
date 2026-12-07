@@ -63,7 +63,7 @@ sequenceDiagram
 
 ## ETL and orchestration
 
-The sample adapter reads CSV with the Python standard library. Transformation uses pandas to trim strings, parse UTC dates, coerce numbers, remove duplicate IDs, derive revenue and return invalid rows with a reason. The Pandera schema is available as a reusable normalized-data contract. The pipeline stores raw rows, dimensions, facts and its run record in one database session. Existing order IDs are skipped, so replay is safe for this immutable sample source. Airflow's `dataflow_orders` DAG runs daily, disables historical catchup by default, and retries the API trigger twice. Manual execution uses `POST /api/pipelines/run` or the Airflow UI.
+The sample adapter reads CSV with the Python standard library. Transformation uses pandas to trim strings, parse UTC dates, coerce numbers, keep the last repeated order ID while explicitly rejecting earlier duplicate rows, derive revenue, and return invalid rows with a reason. The pipeline applies a Pandera schema to normalized accepted rows. The pipeline stores raw rows, dimensions, facts and its run record in one database session. Existing order IDs are skipped, so replay is safe for this immutable sample source. Airflow's `dataflow_orders` DAG runs daily, disables historical catchup by default, and retries the API trigger twice. Manual execution uses `POST /api/pipelines/run` or the Airflow UI.
 
 ## API
 

@@ -8,6 +8,7 @@ from app.models.warehouse import (
     DimCustomer,
     DimDate,
     PipelineRun,
+    RawRecord,
 )
 from app.services.pipeline import run_sample_pipeline
 
@@ -46,7 +47,7 @@ def pipelines(db: Session = Depends(get_db)):
     ]
 
 
-@router.post("/pipelines/run", status_code=202)
+@router.post("/pipelines/run")
 def run_pipeline(db: Session = Depends(get_db)):
     try:
         run = run_sample_pipeline(db)
@@ -59,7 +60,9 @@ def run_pipeline(db: Session = Depends(get_db)):
             "quality_score": run.quality_score,
         }
     except Exception as exc:
-        raise HTTPException(500, detail=f"Pipeline failed: {exc}") from exc
+        raise HTTPException(
+            500, detail="Pipeline failed; inspect run history and backend logs."
+        ) from exc
 
 
 @router.get("/runs")
@@ -113,6 +116,9 @@ def warehouse(db: Session = Depends(get_db)):
         ("fact_orders", FactOrder, "Order line measures and dimension keys"),
         ("dim_customers", DimCustomer, "Customer profile and region"),
         ("dim_products", DimProduct, "Product and category attributes"),
+        ("dim_dates", DimDate, "Calendar attributes for time-based analysis"),
+        ("raw_records", RawRecord, "Source payloads with batch lineage metadata"),
+        ("pipeline_runs", PipelineRun, "Execution monitoring and quality metadata"),
     ]
     return [
         {
