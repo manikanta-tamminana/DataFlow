@@ -16,7 +16,14 @@ from data_engine.ingestion.sources import read_csv
 from data_engine.transformation.orders import transform_orders
 from data_engine.validation.orders import validate_orders
 
-SAMPLE = Path(__file__).resolve().parents[3] / "sample_data" / "orders.csv"
+SAMPLE_CANDIDATES = [
+    Path(__file__).resolve().parents[3] / "sample_data" / "orders.csv",
+    Path(__file__).resolve().parents[2] / "sample_data" / "orders.csv",
+]
+SAMPLE = next(
+    (candidate for candidate in SAMPLE_CANDIDATES if candidate.exists()),
+    SAMPLE_CANDIDATES[0],
+)
 
 
 def run_sample_pipeline(db: Session) -> PipelineRun:
