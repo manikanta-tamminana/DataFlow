@@ -106,12 +106,25 @@ def _task_instance(run_id):
     return instances[0]
 
 
+def _ensure_sample_baseline():
+    # The Compose database is intentionally empty in CI. Listing sources creates
+    # the bundled source, and the baseline load establishes a real watermark.
+    _api("/api/sources")
+    overview = _api("/api/overview")
+    if overview["latest_run"] is None:
+        _admin_api("/api/pipelines/run", method="POST", payload={"source_id": "sample_orders"})
+        overview = _api("/api/overview")
+    assert overview["latest_run"]["status"] == "success"
+    return overview
+
+
 @pytest.fixture(scope="module", autouse=True)
 def wait_for_compose_stack():
     _wait_until_ready()
 
 
 def test_airflow_retries_failed_pipeline_then_recovers():
+    _ensure_sample_baseline()
     _admin_api(
         "/api/sources/sample_orders",
         method="PATCH",
@@ -150,7 +163,8 @@ def test_airflow_retries_failed_pipeline_then_recovers():
 
 
 def test_airflow_historical_backfill_preserves_watermark():
-    before = _api("/api/overview")["latest_run"]["watermark_after"]
+    baseline = _ensure_sample_baseline()
+    before = baseline["latest_run"]["watermark_after"]
     run_id = _trigger(
         {
             "source_id": "sample_orders",
