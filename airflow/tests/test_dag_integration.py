@@ -121,6 +121,13 @@ def _ensure_sample_baseline():
 @pytest.fixture(scope="module", autouse=True)
 def wait_for_compose_stack():
     _wait_until_ready()
+    dag = _airflow(f"/api/v1/dags/{DAG_ID}")
+    if dag["is_paused"]:
+        _airflow(
+            f"/api/v1/dags/{DAG_ID}",
+            method="PATCH",
+            payload={"is_paused": False},
+        )
 
 
 def test_airflow_retries_failed_pipeline_then_recovers():
