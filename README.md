@@ -11,7 +11,7 @@ Operational commerce records are useful only after they can be trusted and queri
 - Repeatable CSV ingestion with raw batch records and normalized order rows.
 - Pandas cleaning, duplicate handling, explicit reject counts, and Pandera validation contract.
 - PostgreSQL-compatible fact and dimension tables with constraints and indexes.
-- Idempotent order upserts by unique order ID and pipeline run metadata.
+- Duplicate-safe order fact loading by unique order ID and pipeline run metadata.
 - FastAPI health, source, pipeline, run, quality, warehouse, and analytics endpoints.
 - Airflow daily DAG that triggers the pipeline API with retries; manual triggering is available in both UI and API.
 - Responsive Tailwind CSS plus React dashboard for live revenue, order, quality, pipeline, product, and activity metrics.
@@ -21,7 +21,7 @@ Operational commerce records are useful only after they can be trusted and queri
 
 ```mermaid
 flowchart LR
-  CSV, JSON, or REST source --> ING[Ingestion adapter]
+  SRC[CSV, JSON, or REST source] --> ING[Ingestion adapter]
   ING --> RAW[(Raw records with source and batch)]
   ING --> TR[ pandas normalization and reject handling ]
   TR --> VAL[Pandera contract]
@@ -50,7 +50,7 @@ sequenceDiagram
 ## Repository layout
 
 - `backend/app`: FastAPI routes, configuration, SQLAlchemy session, models, pipeline service.
-- `backend/migrations`: Alembic environment and initial schema revision.
+- `backend/migrations`: Alembic environment and schema revisions.
 - `backend/tests`: transformation unit tests.
 - `data_engine`: source adapters and transformation/validation code.
 - `airflow/dags`: scheduled pipeline trigger DAG.
@@ -59,7 +59,7 @@ sequenceDiagram
 
 ## Data model
 
-`fact_orders` stores one order line per unique `order_id`, quantity, revenue, date and foreign keys. `dim_customers`, `dim_products` and `dim_dates` hold descriptive attributes. `raw_records` holds original serialized records with source, batch ID and ingestion timestamp. `pipeline_runs` records status, start/end, extracted/loaded/rejected counts, quality score and failure detail. Foreign keys connect facts to dimensions; unique order IDs prevent repeat loads. Revenue is quantity multiplied by unit price. The dashboard's quality score is accepted input count divided by extracted input count for the latest run.
+`fact_orders` stores one order line per unique `order_id`, quantity, revenue, date and foreign keys. `dim_customers`, `dim_products` and `dim_dates` hold descriptive attributes. `raw_records` holds original serialized records with source, batch ID and ingestion timestamp. `pipeline_runs` records status, start/end, extracted/loaded/rejected counts, quality score and failure detail. Foreign keys connect facts to dimensions; unique order IDs prevent repeat loads. Revenue is quantity multiplied by unit price. A run’s quality score is accepted input count divided by eligible extracted input count; a successful replay with no new eligible rows has no new records to validate.
 
 ## ETL and orchestration
 
@@ -90,6 +90,8 @@ Python 3.12 recommended, Node.js 22 recommended. Docker Desktop is needed for Po
 
 ```bash
 cp .env.example .env
+# Set POSTGRES_PASSWORD, AIRFLOW_USERNAME, and AIRFLOW_PASSWORD in .env
+# Generate a strong local password with: openssl rand -hex 32
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements.txt
@@ -111,10 +113,11 @@ Open `http://localhost:5173`, then choose **Run pipeline** to load the included 
 
 ```bash
 cp .env.example .env
+# Set POSTGRES_PASSWORD, AIRFLOW_USERNAME, and AIRFLOW_PASSWORD in .env
 docker compose up --build
 ```
 
-Services: dashboard `http://localhost:8080`, API and docs `http://localhost:8000` and `/docs`, Airflow UI `http://localhost:8081`, PostgreSQL is internal to the Compose network. Set `POSTGRES_PASSWORD`, `AIRFLOW_USERNAME`, and `AIRFLOW_PASSWORD` in `.env` before sharing a network or using non-local environments. `docker compose down` stops services; `docker compose down -v` also deletes the local database volume.
+Services: dashboard `http://localhost:8080`, API and docs `http://localhost:8000` and `/docs`, Airflow UI `http://localhost:8081`, PostgreSQL internal to the Compose network. Compose requires `POSTGRES_PASSWORD`, `AIRFLOW_USERNAME`, and `AIRFLOW_PASSWORD` in `.env`; `.env.example` intentionally leaves these blank. Use unique values and keep `.env` local. `docker compose down` stops services; `docker compose down -v` also deletes the local database volume.
 
 ## Migrations, sample data, and tests
 
@@ -130,13 +133,13 @@ The API applies Alembic migrations at startup. Migrations can also be run manual
 
 ## Security and limitations
 
-REST source URLs require public HTTPS addresses, reject embedded credentials, validate DNS results before requests, disable redirects, and use bounded retries and pagination. File sources are restricted to CSV/JSON files under `sample_data/`. API write endpoints require `ADMIN_TOKEN` when `APP_ENV=production`; use a long random token and rotate it through the environment. CORS is configurable. Compose defaults and Airflow demo credentials are for local evaluation only; replace them and use secret management, TLS, least-privilege DB users, and network restrictions before exposing services. The demo uses a single shared PostgreSQL role but separates DataFlow tables from Airflow metadata into distinct databases.
+REST source URLs require public HTTPS addresses, reject embedded credentials, validate DNS results before requests, disable redirects, and use bounded retries and pagination. File sources are restricted to CSV/JSON files under `sample_data/`. API write endpoints require `ADMIN_TOKEN` when `APP_ENV=production`; use a long random token and rotate it through the environment. CORS is configurable. Compose requires credentials through the ignored `.env` file and provides no shared default passwords. Use secret management, TLS, least-privilege DB users, and network restrictions before exposing services. The demo uses a single shared PostgreSQL role but separates DataFlow tables from Airflow metadata into distinct databases.
 
-Airflow has one orchestration task that calls the shared API pipeline, rather than separate extract/transform/load Airflow tasks. Changed-record updates, role-based API permissions, production-grade secret rotation, high-volume streaming, and managed cloud deployment are outside this portfolio implementation. Headless Chrome review covered all seven dashboard sections at desktop and mobile sizes; hosted CI remains unavailable until a Git remote is configured.
+Airflow has one orchestration task that calls the shared API pipeline, rather than separate extract/transform/load Airflow tasks. Changed-record updates, role-based API permissions, production-grade secret rotation, high-volume streaming, and managed cloud deployment are outside this portfolio implementation. Headless Chrome review covered all seven dashboard sections at desktop and mobile sizes. Hosted CI will be verified after the initial push.
 
 ## CI and validation
 
-GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and a PostgreSQL pipeline integration test, backend pytest, TypeScript checks, frontend tests, production build, `npm audit`, and Compose configuration validation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. The automated workflow has not been run on GitHub because this repository has no remote configured. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries.
+GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and a PostgreSQL pipeline integration test, backend pytest, TypeScript checks, frontend tests, production build, `npm audit`, and Compose configuration validation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries. Hosted Actions results are linked below once the first pushed workflow completes.
 
 ## Dashboard screenshots
 

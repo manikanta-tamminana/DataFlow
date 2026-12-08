@@ -37,4 +37,4 @@ jobs:
       - run: cd frontend && npm ci
       - run: cd frontend && npm run lint && npm test -- --run && npm run build
       - run: cd frontend && npm audit --audit-level=high
-      - run: docker compose config --quiet
+      - run: POSTGRES_PASSWORD=ci-password AIRFLOW_USERNAME=ci-admin AIRFLOW_PASSWORD=ci-password docker compose config --quiet
