@@ -1,5 +1,7 @@
 # DataFlow
 
+[![CI](https://github.com/manikanta-tamminana/DataFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/manikanta-tamminana/DataFlow/actions/workflows/ci.yml) · [Public GitHub repository](https://github.com/manikanta-tamminana/DataFlow)
+
 DataFlow is a small, end-to-end e-commerce analytics platform built to demonstrate the reliable path from a structured source file to a queryable warehouse and business dashboard. It includes an API, a deterministic 60-row sample feed, a pandas transformation, a PostgreSQL star schema, an Airflow trigger DAG, and a React analytics console. The local API defaults to SQLite so the core project can be explored without Docker; Compose runs PostgreSQL and the full service set.
 
 ## Problem and objectives
@@ -139,7 +141,7 @@ Airflow has one orchestration task that calls the shared API pipeline, rather th
 
 ## CI and validation
 
-GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and a PostgreSQL pipeline integration test, backend pytest, TypeScript checks, frontend tests, production build, `npm audit`, and Compose configuration validation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries. Hosted Actions results are linked below once the first pushed workflow completes.
+GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and a PostgreSQL pipeline integration test, backend pytest, TypeScript checks, frontend tests, production build, `npm audit`, and Compose configuration validation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries. The latest hosted workflow status is shown in the badge above; it runs on pushes and pull requests.
 
 ## Dashboard screenshots
 
