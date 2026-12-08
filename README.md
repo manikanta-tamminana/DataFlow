@@ -21,7 +21,7 @@ Operational commerce records are useful only after they can be trusted and queri
 
 ```mermaid
 flowchart LR
-  CSV[Sample CSV or future REST adapter] --> ING[Ingestion adapter]
+  CSV, JSON, or REST source --> ING[Ingestion adapter]
   ING --> RAW[(Raw records with source and batch)]
   ING --> TR[ pandas normalization and reject handling ]
   TR --> VAL[Pandera contract]
@@ -63,7 +63,7 @@ sequenceDiagram
 
 ## ETL and orchestration
 
-The sample adapter reads CSV with the Python standard library. Transformation uses pandas to trim strings, parse UTC dates, coerce numbers, keep the last repeated order ID while explicitly rejecting earlier duplicate rows, derive revenue, and return invalid rows with a reason. The pipeline applies a Pandera schema to normalized accepted rows. The pipeline stores raw rows, dimensions, facts and its run record in one database session. Existing order IDs are skipped, so replay is safe for this immutable sample source. Airflow's `dataflow_orders` DAG runs daily, disables historical catchup by default, and retries the API trigger twice. Manual execution uses `POST /api/pipelines/run` or the Airflow UI.
+The source adapters read CSV and JSON files or paginated HTTPS JSON APIs. File paths must remain under `sample_data/`; REST requests validate public HTTPS hosts, disable redirects, use bounded pagination, timeouts, and retries. Transformation uses pandas to trim strings, parse UTC dates, coerce numbers, keep the last repeated order ID while explicitly rejecting earlier duplicate rows, derive revenue, and return invalid rows with a reason. The pipeline applies a Pandera schema to normalized accepted rows. The pipeline stores raw rows, persisted reject reasons, dimensions, facts, source state, watermarks, and its run record in one transaction. Source watermarks advance only after a successful non-backfill run with no rejects; date backfills record their requested range and do not advance the watermark. Existing order IDs are skipped, so replay is safe for this immutable sample source. Airflow's `dataflow_orders` DAG runs daily, supports manual source/date parameters, disables historical catchup by default, and retries the API trigger twice. Manual execution uses `POST /api/pipelines/run`, `POST /api/pipelines/backfill`, or the Airflow UI.
 
 ## API
 
@@ -72,11 +72,15 @@ Interactive OpenAPI documentation is at `http://localhost:8000/docs` (local API)
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/health` | Service health |
-| GET | `/api/sources` | Configured sample source and loaded count |
+| GET/POST | `/api/sources` | List or add validated sources (writes require admin key in production) |
+| PATCH/DELETE | `/api/sources/{source_id}` | Enable/disable or safely remove source |
 | GET | `/api/pipelines` | Pipeline metadata and latest state |
-| POST | `/api/pipelines/run` | Run the bundled sample pipeline |
+| POST | `/api/pipelines/run` | Run a configured source (writes require admin key in production) |
+| POST | `/api/pipelines/backfill` | Run a bounded date-range backfill without moving the watermark |
 | GET | `/api/runs?limit=20` | Recent execution history |
 | GET | `/api/quality` | Recent validation totals and score |
+| GET | `/api/rejections?limit=50&offset=0` | Paginated rejects with sensitive fields redacted |
+| GET | `/api/settings` | Safe runtime settings (never returns secrets) |
 | GET | `/api/warehouse` | Table descriptions and row counts |
 | GET | `/api/analytics` | Revenue, order, product, category, region aggregates |
 
@@ -114,21 +118,36 @@ Services: dashboard `http://localhost:8080`, API and docs `http://localhost:8000
 
 ## Migrations, sample data, and tests
 
-The API creates tables on startup for convenient local evaluation. Alembic's initial revision is also available: from `backend`, run `PYTHONPATH=. alembic upgrade head`. The sample dataset is loaded by the manual API trigger, not by startup. Run backend tests from repository root with `PYTHONPATH=.:backend pytest -q backend/tests`. Frontend checks: `cd frontend && npm install && npm run lint && npm run build`. Ruff: `ruff check backend/app data_engine backend/tests`.
+The API applies Alembic migrations at startup. Migrations can also be run manually: from `backend`, run `PYTHONPATH=. alembic upgrade head`. The sample dataset is loaded by the manual API trigger, not by startup. Run backend tests from the `backend` directory with `PYTHONPATH=.. ../.venv/bin/python -m pytest -q`; run Ruff with `PYTHONPATH=.. ../.venv/bin/ruff check .`. Frontend checks: `cd frontend && npm install && npm run lint && npm run build`. Ruff: `ruff check backend/app data_engine backend/tests`.
 
 ## Recovery and reliability
 
-- If a future API source is unavailable, retries belong in that adapter; the supplied CSV path remains deterministic and independent of external services.
-- Invalid CSV rows are counted and returned as rejects by transformation; the sample currently has no rejects. A persistent reject table and user-upload flow are future work.
-- A database outage fails the pipeline request and is visible in API logs. The run endpoint reports an error; retry is safe for inserted order IDs.
-- A process interruption relies on the database transaction to roll back unfinished writes. The next run replays raw data and skips fact rows already committed.
-- Replaying the same order feed preserves one fact per order ID. Changed source values for an existing ID are not yet updated; the implementation favors duplicate prevention for the included immutable feed.
-- Historical backfill can use Airflow manual runs, but the current DAG always reads the bundled sample file. Parameterized date-range extraction is future work.
+- Each run stores source, batch, fetched/extracted/loaded/rejected counts, status, timestamps, duration, and failure details.
+- Raw rows and warehouse changes commit transactionally. A failed run rolls back the batch and persists a sanitized failure record; a later retry can safely replay.
+- Persisted rejects include reasons and batch lineage. The read endpoint paginates and redacts email and other sensitive fields.
+- Source watermarks advance only after a successful, reject-free, non-backfill execution. Backfills keep their date range in run history and preserve the watermark.
+- Existing order IDs are skipped, preventing duplicates for repeat runs. Updates to changed source rows are not implemented; the bundled sample is immutable.
 
 ## Security and limitations
 
-Credentials are environment-configured and `.env` is ignored by Git. The sample Compose credentials are for local evaluation only. CORS is configurable. The current Compose setup shares one PostgreSQL account between API and Airflow; production deployments should create distinct least-privilege roles, use secret management, TLS, and network restrictions. API-level CSV uploads, REST pagination adapters, retrying external extraction, dedicated rejection persistence, full run-step logs, role-based auth, frontend tests, and high-volume batch loading are not implemented yet.
+REST source URLs require public HTTPS addresses, reject embedded credentials, validate DNS results before requests, disable redirects, and use bounded retries and pagination. File sources are restricted to CSV/JSON files under `sample_data/`. API write endpoints require `ADMIN_TOKEN` when `APP_ENV=production`; use a long random token and rotate it through the environment. CORS is configurable. Compose defaults and Airflow demo credentials are for local evaluation only; replace them and use secret management, TLS, least-privilege DB users, and network restrictions before exposing services. The demo uses a single shared PostgreSQL role but separates DataFlow tables from Airflow metadata into distinct databases.
 
-## Future improvements
+Airflow has one orchestration task that calls the shared API pipeline, rather than separate extract/transform/load Airflow tasks. Changed-record updates, role-based API permissions, production-grade secret rotation, high-volume streaming, and managed cloud deployment are outside this portfolio implementation. Headless Chrome review covered all seven dashboard sections at desktop and mobile sizes; hosted CI remains unavailable until a Git remote is configured.
 
-Add parameterized REST/JSON/CSV source registration, a reject ledger, true incremental source watermarks, update-aware slowly changing dimensions, richer run/task event logs, API pagination, access control, load/performance tests, and user-selected backfill ranges. Metabase can be connected to the PostgreSQL warehouse if a separate BI surface is useful.
+## CI and validation
+
+GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and a PostgreSQL pipeline integration test, backend pytest, TypeScript checks, frontend tests, production build, `npm audit`, and Compose configuration validation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. The automated workflow has not been run on GitHub because this repository has no remote configured. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries.
+
+## Dashboard screenshots
+
+Reviewed in headless Chrome at desktop and 390px mobile widths. The screenshots use the bundled synthetic sample data.
+
+![DataFlow overview at desktop width](docs/screenshots/dashboard-desktop.png)
+
+![DataFlow overview at mobile width](docs/screenshots/dashboard-mobile.png)
+
+![DataFlow analytics view](docs/screenshots/dashboard-analytics.png)
+
+## Further development
+
+Potential next steps include update-aware fact loading, per-stage Airflow tasks, production role separation, deeper end-to-end UI automation, load testing, and deploying to a managed cloud environment. These are enhancements beyond the implemented and locally verified workflow above.

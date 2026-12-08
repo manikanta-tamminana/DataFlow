@@ -3,12 +3,30 @@ on: [push, pull_request]
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dataflow
+          POSTGRES_PASSWORD: dataflow
+          POSTGRES_DB: dataflow
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U dataflow -d dataflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://dataflow:dataflow@localhost:5432/dataflow
+      DATAFLOW_TEST_DATABASE_URL: postgresql+psycopg://dataflow:dataflow@localhost:5432/dataflow
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12', cache: pip, cache-dependency-path: backend/requirements.txt}
-      - run: pip install -r backend/requirements.txt
+      - run: pip install -r backend/requirements.txt pip-audit
+      - run: pip-audit -r backend/requirements.txt
       - run: ruff check backend/app data_engine backend/tests
+      - run: cd backend && PYTHONPATH=.. alembic -c alembic.ini upgrade head
       - run: PYTHONPATH=.:backend pytest -q backend/tests
   frontend:
     runs-on: ubuntu-latest
@@ -16,5 +34,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm, cache-dependency-path: frontend/package.json}
-      - run: cd frontend && npm install
-      - run: cd frontend && npm run lint && npm run build
+      - run: cd frontend && npm ci
+      - run: cd frontend && npm run lint && npm test -- --run && npm run build
+      - run: cd frontend && npm audit --audit-level=high
+      - run: docker compose config --quiet
