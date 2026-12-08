@@ -30,8 +30,10 @@ def test_sample_pipeline_is_repeatable_without_duplicate_facts():
 def test_api_health_and_analytics_use_loaded_warehouse(monkeypatch):
     from fastapi.testclient import TestClient
     from app.api.routes import get_db
+    from app.core.config import settings
     from app.main import app
 
+    monkeypatch.setattr(settings, "admin_token", None)
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
@@ -193,12 +195,13 @@ def test_rejected_rows_are_persisted_with_batch_and_reason(tmp_path, monkeypatch
         engine.dispose()
 
 
-def test_source_api_validation_and_safe_error_responses():
+def test_source_api_validation_and_safe_error_responses(monkeypatch):
     from fastapi.testclient import TestClient
     from app.api.routes import get_db
     from app.core.config import settings
     from app.main import app
 
+    monkeypatch.setattr(settings, "admin_token", None)
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
@@ -295,11 +298,13 @@ def test_pipeline_failure_persists_failure_without_moving_watermark(
 ):
     from fastapi.testclient import TestClient
     from app.api.routes import get_db
+    from app.core.config import settings
     from app.main import app
     from app.models.warehouse import DataSource, PipelineRun, SourceWatermark
     from app.services import pipeline as pipeline_service
 
     monkeypatch.setattr(pipeline_service, "SAMPLE_DIR", tmp_path)
+    monkeypatch.setattr(settings, "admin_token", None)
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )

@@ -91,9 +91,6 @@ Interactive OpenAPI documentation is at `http://localhost:8000/docs` (local API)
 Python 3.12 recommended, Node.js 22 recommended. Docker Desktop is needed for PostgreSQL and Airflow Compose services. PostgreSQL 16 is used in Compose.
 
 ```bash
-cp .env.example .env
-# Set POSTGRES_PASSWORD, AIRFLOW_USERNAME, and AIRFLOW_PASSWORD in .env
-# Generate a strong local password with: openssl rand -hex 32
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements.txt
@@ -114,12 +111,11 @@ Open `http://localhost:5173`, then choose **Run pipeline** to load the included 
 ## Docker Compose
 
 ```bash
-cp .env.example .env
-# Set POSTGRES_PASSWORD, AIRFLOW_USERNAME, and AIRFLOW_PASSWORD in .env
+./scripts/init-secrets.sh
 docker compose up --build
 ```
 
-Services: dashboard `http://localhost:8080`, API and docs `http://localhost:8000` and `/docs`, Airflow UI `http://localhost:8081`, PostgreSQL internal to the Compose network. Compose requires `POSTGRES_PASSWORD`, `AIRFLOW_USERNAME`, and `AIRFLOW_PASSWORD` in `.env`; `.env.example` intentionally leaves these blank. Use unique values and keep `.env` local. `docker compose down` stops services; `docker compose down -v` also deletes the local database volume.
+Services: dashboard `http://localhost:8080`, API and docs `http://localhost:8000` and `/docs`, Airflow UI `http://localhost:8081`, PostgreSQL internal to the Compose network. `scripts/init-secrets.sh` creates a mode-600, Git-ignored `.env` containing unique random passwords and an API admin token. Paste `ADMIN_TOKEN` into **Settings → Admin API key** to enable dashboard writes. The API and Airflow metadata databases use distinct non-superuser roles; the PostgreSQL bootstrap account is used only for role/database setup. If `.env` already exists, the script refuses to overwrite it by default; `./scripts/init-secrets.sh --upgrade-existing` merges separate service-role secrets and rotates the configured Airflow UI password while preserving the current database bootstrap password for existing volumes. Keep the file local and use a deployment secret store when running outside a development machine. `docker compose down` stops services; `docker compose down -v` also deletes the local database volume.
 
 ## Migrations, sample data, and tests
 
@@ -135,13 +131,13 @@ The API applies Alembic migrations at startup. Migrations can also be run manual
 
 ## Security and limitations
 
-REST source URLs require public HTTPS addresses, reject embedded credentials, validate DNS results before requests, disable redirects, and use bounded retries and pagination. File sources are restricted to CSV/JSON files under `sample_data/`. API write endpoints require `ADMIN_TOKEN` when `APP_ENV=production`; use a long random token and rotate it through the environment. CORS is configurable. Compose requires credentials through the ignored `.env` file and provides no shared default passwords. Use secret management, TLS, least-privilege DB users, and network restrictions before exposing services. The demo uses a single shared PostgreSQL role but separates DataFlow tables from Airflow metadata into distinct databases.
+REST source URLs require public HTTPS addresses, reject embedded credentials, validate DNS results before requests, disable redirects, and use bounded retries and pagination. File sources are restricted to CSV/JSON files under `sample_data/`. API write endpoints require the configured `ADMIN_TOKEN`; production mode also rejects writes when no token is configured. Generate a unique token and rotate it through the environment. CORS is configurable. Compose requires credentials through the ignored `.env` file and provides no shared default passwords. Use secret management, TLS, least-privilege DB users, and network restrictions before exposing services. Compose uses a bootstrap superuser only during database role setup; the API and Airflow use distinct non-superuser roles with access limited to their own databases.
 
-Airflow has one orchestration task that calls the shared API pipeline, rather than separate extract/transform/load Airflow tasks. Changed-record updates, role-based API permissions, production-grade secret rotation, high-volume streaming, and managed cloud deployment are outside this portfolio implementation. Headless Chrome review covered all seven dashboard sections at desktop and mobile sizes. Hosted CI will be verified after the initial push.
+Airflow has one orchestration task that calls the shared API pipeline, rather than separate extract/transform/load Airflow tasks. Changed-record updates, role-based API permissions, production-grade secret rotation, high-volume streaming, and managed cloud deployment are outside this portfolio implementation. Headless Chrome review covered all seven dashboard sections at desktop and mobile sizes. Hosted CI runs include Airflow retry/recovery, backfill/watermark, and database-role integration tests.
 
 ## CI and validation
 
-GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and a PostgreSQL pipeline integration test, backend pytest, TypeScript checks, frontend tests, production build, `npm audit`, and Compose configuration validation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries. The latest hosted workflow status is shown in the badge above; it runs on pushes and pull requests.
+GitHub Actions runs `pip-audit`, Ruff, Alembic migrations and PostgreSQL pipeline integration tests, frontend tests/lint/build and npm audit, Compose validation, plus a Compose-backed Airflow integration job covering retry exhaustion, recovery, historical backfill, watermark preservation, and service-role separation. Local verification on 2026-12-08 included 15 backend tests, Ruff, 5 frontend tests, TypeScript, production build, live PostgreSQL Compose health, two API pipeline runs (60 initial inserts and zero duplicate inserts), a date backfill with unchanged watermark, a persisted failure/recovery scenario, and a successful manual Airflow DAG run. Python dependency auditing after upgrades reported no known vulnerabilities; npm audit also reported zero vulnerabilities. Live Airflow verification also covered a date-range backfill and a forced missing-source failure that exhausted the configured retries. The latest hosted workflow status is shown in the badge above; it runs on pushes and pull requests.
 
 ## Dashboard screenshots
 
@@ -155,4 +151,4 @@ Reviewed in headless Chrome at desktop and 390px mobile widths. The screenshots 
 
 ## Further development
 
-Potential next steps include update-aware fact loading, per-stage Airflow tasks, production role separation, deeper end-to-end UI automation, load testing, and deploying to a managed cloud environment. These are enhancements beyond the implemented and locally verified workflow above.
+Potential next steps include update-aware fact loading, per-stage Airflow tasks, managed production secret integration, deeper end-to-end UI automation, load testing, and deploying to a managed cloud environment. These are enhancements beyond the implemented and locally verified workflow above.
